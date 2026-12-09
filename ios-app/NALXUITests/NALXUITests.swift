@@ -30,7 +30,7 @@ final class NALXUITests: XCTestCase {
         app.terminate()
 
         // 2) Auth Login screen render check (Sign in with Apple + Google buttons + RTL)
-        let loginUrl = baseUrl.hasSuffix("/") ? "\(baseUrl)auth/login" : "\(baseUrl)/auth/login"
+        let loginUrl = baseUrl.hasSuffix("/") ? "\(baseUrl)login" : "\(baseUrl)/login"
         let loginApp = XCUIApplication()
         loginApp.launchArguments += ["-NALXAppURL", loginUrl]
         loginApp.launch()
