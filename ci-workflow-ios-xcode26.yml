@@ -140,8 +140,10 @@ jobs:
               -destination "platform=iOS Simulator,id=${UDID}" \
               -only-testing:NALXUITests \
               -resultBundlePath "ios-qa-results/${LABEL}.xcresult" \
+              TEST_RUNNER_NALX_SIMULATOR_TEST_URL="$NALX_SIMULATOR_TEST_URL" \
               CODE_SIGNING_ALLOWED=NO
-            xcrun simctl io "$UDID" screenshot "ios-qa-results/${LABEL}_${NAME// /_}.png" || true
+            mkdir -p "ios-qa-results/screenshots_${LABEL}"
+            xcrun xcresulttool export attachments --path "ios-qa-results/${LABEL}.xcresult" --output-path "ios-qa-results/screenshots_${LABEL}" || true
             xcrun simctl shutdown "$UDID" || true
           done < selected_simulators.txt
 
