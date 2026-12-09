@@ -1,0 +1,245 @@
+name: NALX iOS (Xcode 26 / iOS 26 SDK) — Build, Multi-Simulator QA & TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_to_testflight:
+        description: "Upload signed IPA to TestFlight after all simulator tests pass"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      build_number:
+        description: "CFBundleVersion (integer build number)"
+        required: false
+        default: "1"
+        type: string
+      simulator_test_url:
+        description: "Optional URL for simulator QA (defaults to https://nalx.app)"
+        required: false
+        default: "https://nalx.app"
+        type: string
+
+concurrency:
+  group: nalx-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios_build_test_and_ship:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout isolated branch
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode 26 & Swift toolchain (zero Ruby/Fastlane)
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Install XcodeGen (pure Swift project generator)
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Stage GoogleService-Info.plist & validate iOS assets
+        env:
+          NALX_GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.NALX_GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          if [ -n "$NALX_GOOGLE_SERVICE_INFO_PLIST_B64" ]; then
+            echo "$NALX_GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios-app/NALX/GoogleService-Info.plist
+            plutil -lint ios-app/NALX/GoogleService-Info.plist
+          else
+            echo "WARN: NALX_GOOGLE_SERVICE_INFO_PLIST_B64 secret not set; using fallback Firebase public config."
+          fi
+
+          # Pure Swift plist verifier & REVERSED_CLIENT_ID URL scheme patcher (ZERO Ruby)
+          swift ios-app/scripts/inject_firebase_config.swift "$PWD/ios-app"
+
+          # Verify PrivacyInfo.xcprivacy, Info.plist, and Entitlements
+          plutil -lint ios-app/NALX/PrivacyInfo.xcprivacy
+          plutil -lint ios-app/NALX/Info.plist
+          plutil -lint ios-app/NALX/NALX.entitlements
+
+          # Verify 1024x1024 App Icon has NO alpha channel (Apple App Store requirement)
+          ALPHA=$(sips -g hasAlpha ios-app/NALX/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png | awk '/hasAlpha:/ {print $2}')
+          echo "AppIcon hasAlpha=$ALPHA"
+          if [ "$ALPHA" != "no" ]; then
+            echo "ERROR: AppIcon-1024.png must be opaque RGB without alpha channel!"
+            exit 1
+          fi
+
+      - name: Patch build number & generate Xcode project
+        run: |
+          BUILD_NUM="${{ github.event.inputs.build_number || github.run_number }}"
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${BUILD_NUM}\"/" ios-app/project.yml
+          cd ios-app
+          xcodegen generate
+          ls -la NALX.xcodeproj
+
+      - name: Run Unit Tests & Multi-Size iPhone Simulator UI QA (Compact, Pro, Pro Max)
+        env:
+          NALX_SIMULATOR_TEST_URL: ${{ github.event.inputs.simulator_test_url || 'https://nalx.app' }}
+        run: |
+          mkdir -p ios-qa-results
+          python3 - <<'PY' > selected_simulators.txt
+          import json, subprocess
+
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          ios_runtimes = sorted(
+              [r for r in data["devices"].keys() if "iOS" in r],
+              reverse=True
+          )
+          if not ios_runtimes:
+              raise SystemExit("No available iOS simulator runtimes found!")
+          devices = data["devices"][ios_runtimes[0]]
+          iphones = [d for d in devices if d.get("isAvailable") and "iPhone" in d.get("name", "")]
+
+          def pick(patterns):
+              for p in patterns:
+                  for d in iphones:
+                      if p.lower() in d["name"].lower():
+                          return d
+              return iphones[0] if iphones else None
+
+          compact = pick(["SE", "16e", "17e", "mini", "Air"])
+          pro = pick(["17 Pro", "16 Pro", "15 Pro"])
+          promax = pick(["Pro Max", "Plus"])
+
+          seen = set()
+          for label, dev in [("compact", compact), ("pro", pro), ("promax", promax)]:
+              if dev and dev["udid"] not in seen:
+                  seen.add(dev["udid"])
+                  print(f"{label}|{dev['udid']}|{dev['name']}")
+          PY
+          cat selected_simulators.txt
+
+          # Run unit tests once on first simulator
+          FIRST_UDID=$(head -n 1 selected_simulators.txt | cut -d'|' -f2)
+          xcodebuild test \
+            -project ios-app/NALX.xcodeproj \
+            -scheme NALX \
+            -destination "platform=iOS Simulator,id=${FIRST_UDID}" \
+            -only-testing:NALXTests \
+            CODE_SIGNING_ALLOWED=NO
+
+          # Run UI launch + WebView render QA across all 3 iPhone sizes
+          while IFS='|' read -r LABEL UDID NAME; do
+            echo "=== Running iOS Simulator UI QA on ${LABEL}: ${NAME} (${UDID}) ==="
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcodebuild test \
+              -project ios-app/NALX.xcodeproj \
+              -scheme NALX \
+              -destination "platform=iOS Simulator,id=${UDID}" \
+              -only-testing:NALXUITests \
+              -resultBundlePath "ios-qa-results/${LABEL}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO
+            xcrun simctl io "$UDID" screenshot "ios-qa-results/${LABEL}_${NAME// /_}.png" || true
+            xcrun simctl shutdown "$UDID" || true
+          done < selected_simulators.txt
+
+      - name: Upload iOS Simulator QA Screenshots & Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nalx-ios-simulator-qa
+          path: ios-qa-results/
+          retention-days: 14
+
+      - name: Install Apple Distribution Certificate & NALX Provisioning Profile
+        if: ${{ github.event.inputs.upload_to_testflight == 'true' }}
+        env:
+          P12_B64: ${{ secrets.NALX_APPLE_DIST_P12_B64 }}
+          P12_PASSWORD: ${{ secrets.NALX_APPLE_DIST_P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.NALX_PROVISIONING_PROFILE_B64 }}
+          ASC_KEY_B64: ${{ secrets.NALX_ASC_API_KEY_P8_B64 }}
+          ASC_KEY_ID: ${{ secrets.NALX_ASC_KEY_ID }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/nalx_build.keychain-db"
+          KEYCHAIN_PASS="nalx-ci-$(openssl rand -hex 8)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          PROFILE_TMP="$RUNNER_TEMP/NALX_App_Store_Profile.mobileprovision"
+          echo "$PROFILE_B64" | base64 --decode > "$PROFILE_TMP"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< "$(security cms -D -i "$PROFILE_TMP")")
+          cp "$PROFILE_TMP" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          echo "Installed NALX Provisioning Profile UUID=$PROFILE_UUID"
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_KEY_B64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archive Signed Release & Export IPA
+        if: ${{ github.event.inputs.upload_to_testflight == 'true' }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>destination</key>
+            <string>export</string>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>3WY9H6TDR5</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>app.nalx.ios</key>
+              <string>NALX_App_Store_Profile</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild archive \
+            -project ios-app/NALX.xcodeproj \
+            -scheme NALX \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/NALX.xcarchive" \
+            DEVELOPMENT_TEAM=3WY9H6TDR5 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="NALX_App_Store_Profile"
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/NALX.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+          ls -lh "$RUNNER_TEMP/export"
+
+      - name: Upload Signed IPA to TestFlight via App Store Connect API
+        if: ${{ github.event.inputs.upload_to_testflight == 'true' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.NALX_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.NALX_ASC_ISSUER_ID }}
+        run: |
+          IPA_FILE=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -n 1)
+          echo "Uploading IPA to TestFlight: $IPA_FILE"
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"

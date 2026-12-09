@@ -1,0 +1,102 @@
+name: NALX
+options:
+  bundleIdPrefix: app.nalx
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    DEVELOPMENT_TEAM: "3WY9H6TDR5"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: "NO"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  NALX:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: NALX
+        excludes:
+          - "**/*.md"
+    info:
+      path: NALX/Info.plist
+    entitlements:
+      path: NALX/NALX.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: "NALX"
+        PRODUCT_BUNDLE_IDENTIFIER: "app.nalx.ios"
+        INFOPLIST_FILE: "NALX/Info.plist"
+        CODE_SIGN_ENTITLEMENTS: "NALX/NALX.entitlements"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: "Automatic"
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          GCC_PREPROCESSOR_DEFINITIONS:
+            - "DEBUG=1"
+            - "$(inherited)"
+        Release:
+          CODE_SIGN_STYLE: "Manual"
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "NALX_App_Store_Profile"
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          VALIDATE_PRODUCT: "YES"
+
+  NALXTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: NALXTests
+    dependencies:
+      - target: NALX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "app.nalx.ios.tests"
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGN_STYLE: "Automatic"
+
+  NALXUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: NALXUITests
+    dependencies:
+      - target: NALX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "app.nalx.ios.uitests"
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: "NALX"
+        CODE_SIGN_STYLE: "Automatic"
+
+schemes:
+  NALX:
+    build:
+      targets:
+        NALX: all
+        NALXTests: [test]
+        NALXUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - NALXTests
+        - NALXUITests
+    archive:
+      config: Release
