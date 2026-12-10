@@ -26,10 +26,8 @@ targets:
       - path: NALX
         excludes:
           - "**/*.md"
-    info:
-      path: NALX/Info.plist
-    entitlements:
-      path: NALX/NALX.entitlements
+          - "Info.plist"
+          - "NALX.entitlements"
     settings:
       base:
         PRODUCT_NAME: "NALX"

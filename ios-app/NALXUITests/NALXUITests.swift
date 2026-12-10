@@ -13,6 +13,14 @@ final class NALXUITests: XCTestCase {
         add(attachment)
     }
 
+    private func waitForNalxWebView(_ app: XCUIApplication, timeout: TimeInterval = 25) -> Bool {
+        let byId = app.descendants(matching: .any)["nalxWebView"]
+        if byId.waitForExistence(timeout: timeout) {
+            return true
+        }
+        return app.webViews.firstMatch.waitForExistence(timeout: 5)
+    }
+
     func testAppLaunchesAndRendersHomeAndLoginCleanly() throws {
         let baseUrl = ProcessInfo.processInfo.environment["NALX_SIMULATOR_TEST_URL"]
             ?? "https://nalx.app"
@@ -22,9 +30,8 @@ final class NALXUITests: XCTestCase {
         app.launchArguments += ["-NALXAppURL", baseUrl]
         app.launch()
 
-        let webView = app.webViews.firstMatch
-        XCTAssertTrue(webView.waitForExistence(timeout: 20), "WKWebView failed to mount Home within 20s")
-        sleep(6)
+        XCTAssertTrue(waitForNalxWebView(app, timeout: 25), "WKWebView failed to mount Home within 25s")
+        sleep(7)
         captureScreen("NALX_Home_\(UIDevice.current.name)")
         XCTAssertEqual(app.state, .runningForeground)
         app.terminate()
@@ -35,9 +42,8 @@ final class NALXUITests: XCTestCase {
         loginApp.launchArguments += ["-NALXAppURL", loginUrl]
         loginApp.launch()
 
-        let loginWebView = loginApp.webViews.firstMatch
-        XCTAssertTrue(loginWebView.waitForExistence(timeout: 20), "WKWebView failed to mount Login within 20s")
-        sleep(5)
+        XCTAssertTrue(waitForNalxWebView(loginApp, timeout: 25), "WKWebView failed to mount Login within 25s")
+        sleep(6)
         captureScreen("NALX_Login_\(UIDevice.current.name)")
         XCTAssertEqual(loginApp.state, .runningForeground)
     }

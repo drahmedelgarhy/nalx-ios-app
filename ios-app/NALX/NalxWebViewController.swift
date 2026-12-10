@@ -144,6 +144,7 @@ final class NalxWebViewController: UIViewController,
         config.applicationNameForUserAgent = "NALXiOSApp/\(appVersion)"
 
         webView = WKWebView(frame: .zero, configuration: config)
+        webView.accessibilityIdentifier = "nalxWebView"
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.uiDelegate = self
