@@ -1,4 +1,4 @@
-name: NALX iOS (Xcode 26 / iOS 26 SDK) — Build, Multi-Simulator QA & TestFlight
+name: NALX iOS (Xcode 27 / iOS 27 SDK) — Build, Multi-Simulator QA & TestFlight
 
 on:
   workflow_dispatch:
@@ -28,14 +28,14 @@ concurrency:
 
 jobs:
   ios_build_test_and_ship:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
       - name: Checkout isolated branch
         uses: actions/checkout@v4
 
-      - name: Verify Xcode 26 & Swift toolchain (zero Ruby/Fastlane)
+      - name: Verify Xcode 27 & Swift toolchain (zero Ruby/Fastlane)
         run: |
           xcodebuild -version
           swift --version
@@ -108,8 +108,8 @@ jobs:
                           return d
               return iphones[0] if iphones else None
 
-          compact = pick(["SE", "16e", "17e", "mini", "Air"])
-          pro = pick(["17 Pro", "16 Pro", "15 Pro"])
+          compact = pick(["SE", "18e", "17e", "16e", "mini", "Air"])
+          pro = pick(["18 Pro", "17 Pro", "16 Pro", "15 Pro"])
           promax = pick(["Pro Max", "Plus"])
 
           seen = set()
