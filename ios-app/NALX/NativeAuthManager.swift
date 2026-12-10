@@ -221,7 +221,8 @@ final class NativeAuthManager: NSObject,
             return
         }
 
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
             let session = ASWebAuthenticationSession(
                 url: authURL,
                 callbackURLScheme: reversedClientId
