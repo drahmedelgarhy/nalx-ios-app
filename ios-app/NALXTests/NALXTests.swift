@@ -39,5 +39,6 @@ final class NALXTests: XCTestCase {
         XCTAssertNotNil(info?["NSCameraUsageDescription"], "NSCameraUsageDescription missing from Info.plist")
         XCTAssertEqual(info?["NALXAppURL"] as? String, "https://nalx.app")
         XCTAssertEqual(info?["ITSAppUsesNonExemptEncryption"] as? Bool, false)
+        XCTAssertEqual(info?["UIDeviceFamily"] as? [Int], [1], "Must target iPhone-only (UIDeviceFamily = [1])")
     }
 }
