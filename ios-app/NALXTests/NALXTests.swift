@@ -120,4 +120,43 @@ final class NALXTests: XCTestCase {
         XCTAssertEqual(debugCfg.resolveUnitId(for: .banner), "demo-banner-yandex")
         XCTAssertEqual(debugCfg.resolveUnitId(for: .appOpen), "demo-appopenad-yandex")
     }
+
+    func testPrivacyManifestHasNoItms91064TrackingContradiction() throws {
+        let url = try XCTUnwrap(
+            Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"),
+            "PrivacyInfo.xcprivacy must be bundled in NALX.app"
+        )
+        let data = try Data(contentsOf: url)
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            "PrivacyInfo.xcprivacy must parse as a plist dictionary"
+        )
+
+        let tracking = try XCTUnwrap(plist["NSPrivacyTracking"] as? Bool, "NSPrivacyTracking must be a Bool")
+        let domains = plist["NSPrivacyTrackingDomains"] as? [String] ?? []
+        let collectedTypes = plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]] ?? []
+        let accessedApis = plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]] ?? []
+
+        if tracking {
+            XCTAssertFalse(
+                domains.isEmpty,
+                "ITMS-91064: NSPrivacyTracking=true requires non-empty NSPrivacyTrackingDomains"
+            )
+        } else {
+            XCTAssertTrue(
+                domains.isEmpty,
+                "ITMS-91064: NSPrivacyTracking=false requires empty NSPrivacyTrackingDomains"
+            )
+            for item in collectedTypes {
+                let itemTracking = item["NSPrivacyCollectedDataTypeTracking"] as? Bool ?? false
+                XCTAssertFalse(
+                    itemTracking,
+                    "Host app PrivacyInfo.xcprivacy with NSPrivacyTracking=false must not set NSPrivacyCollectedDataTypeTracking=true"
+                )
+            }
+        }
+
+        XCTAssertFalse(collectedTypes.isEmpty, "First-party NSPrivacyCollectedDataTypes must be declared")
+        XCTAssertGreaterThanOrEqual(accessedApis.count, 4, "Required-reason API categories must remain declared")
+    }
 }
