@@ -1,6 +1,7 @@
 import Network
 import QuickLook
 import SafariServices
+import StoreKit
 import UIKit
 import UserNotifications
 import WebKit
@@ -23,12 +24,17 @@ final class NalxWebViewController: UIViewController,
     private var refreshControl: UIRefreshControl!
     private var loadingObservation: NSKeyValueObservation?
     private var authManager: NativeAuthManager!
+    private let adsManager = YandexIosAdsManager()
     private let firebaseConfig = NalxFirebasePlistConfig.loadFromBundle()
     private let pathMonitor = NWPathMonitor()
     private var isNetworkReachable = true
     private var previewFileURL: URL?
     private var pendingDeepLinkURL: URL?
     private var initialLoadCompleted = false
+    private var hasScheduledReviewPrompt = false
+
+    private static let reviewLaunchCountKey = "nalx.ios.review.launchCount"
+    private static let reviewLastPromptedVersionKey = "nalx.ios.review.lastPromptedVersion"
 
     private lazy var offlineOverlay: UIView = buildOfflineOverlay()
 
@@ -64,6 +70,8 @@ final class NalxWebViewController: UIViewController,
         setupNetworkMonitor()
 
         authManager = NativeAuthManager(window: view.window)
+        adsManager.attach(hostViewController: self, webView: webView)
+        recordAppLaunchForReviewEligibility()
 
         let targetURL = pendingDeepLinkURL ?? baseAppURL
         pendingDeepLinkURL = nil
@@ -74,6 +82,7 @@ final class NalxWebViewController: UIViewController,
         super.viewDidAppear(animated)
         authManager?.updateWindow(view.window)
         syncSafeAreaInsetsToWebView()
+        adsManager.startConsentAndSdkBootstrap()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -269,8 +278,13 @@ final class NalxWebViewController: UIViewController,
 
     private func buildDocumentStartScript() -> String {
         let firebaseJson = firebaseConfig.toJSONString()
-        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.0"
         let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        let adsBridgeScript = adsManager.buildDocumentStartBridgeScript(
+            handlerName: Self.bridgeHandlerName,
+            appVersion: appVersion,
+            buildNumber: buildNumber
+        )
         return """
         (function(){
           if (document.documentElement) {
@@ -341,8 +355,18 @@ final class NalxWebViewController: UIViewController,
                 });
                 return true;
               } catch (e) { return false; }
+            },
+            requestAppReview: function() {
+              try {
+                window.webkit.messageHandlers.\(Self.bridgeHandlerName).postMessage({
+                  action: 'requestAppReview'
+                });
+                return true;
+              } catch (e) { return false; }
             }
           };
+
+          \(adsBridgeScript)
         })();
         """
     }
@@ -376,20 +400,27 @@ final class NalxWebViewController: UIViewController,
         case "requestPushPermission":
             requestApnsPermission(callbackId: callbackId)
 
+        case "requestAppReview":
+            requestNativeAppStoreReview(forceUserInitiated: true)
+
         case "signInWithApple":
+            adsManager.armSuppressNextAppOpen()
             authManager.updateWindow(view.window)
             authManager.signInWithApple { [weak self] result in
                 self?.resolveJsPromise(callbackId: callbackId, result: result)
             }
 
         case "signInWithGoogle":
+            adsManager.armSuppressNextAppOpen()
             authManager.updateWindow(view.window)
             authManager.signInWithGoogle(config: firebaseConfig) { [weak self] result in
                 self?.resolveJsPromise(callbackId: callbackId, result: result)
             }
 
         default:
-            break
+            if action.hasPrefix("ad") {
+                adsManager.handleWebMessage(action: action, body: body)
+            }
         }
     }
 
@@ -464,6 +495,7 @@ final class NalxWebViewController: UIViewController,
 
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            self.adsManager.armSuppressNextAppOpen()
             let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
             if let popover = vc.popoverPresentationController {
                 popover.sourceView = self.view
@@ -485,6 +517,7 @@ final class NalxWebViewController: UIViewController,
             self.previewFileURL = tmpURL
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
+                self.adsManager.armSuppressNextAppOpen()
                 let ql = QLPreviewController()
                 ql.dataSource = self
                 self.present(ql, animated: true)
@@ -519,11 +552,58 @@ final class NalxWebViewController: UIViewController,
 
     // MARK: - WKNavigationDelegate & WKUIDelegate
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        adsManager.destroyAllInlineSlotsForNavigation()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         initialLoadCompleted = true
         offlineOverlay.isHidden = true
         refreshControl.endRefreshing()
         syncSafeAreaInsetsToWebView()
+        adsManager.syncStateMirrorToWeb()
+        adsManager.notifyConsentReadyToWeb()
+        scheduleEligibleAppStoreReviewPrompt()
+    }
+
+    // MARK: - Native App Store In-App Review (StoreKit)
+
+    private func recordAppLaunchForReviewEligibility() {
+        let defaults = UserDefaults.standard
+        let nextCount = defaults.integer(forKey: Self.reviewLaunchCountKey) + 1
+        defaults.set(nextCount, forKey: Self.reviewLaunchCountKey)
+    }
+
+    private func scheduleEligibleAppStoreReviewPrompt() {
+        guard !hasScheduledReviewPrompt else { return }
+        hasScheduledReviewPrompt = true
+
+        let defaults = UserDefaults.standard
+        let launches = defaults.integer(forKey: Self.reviewLaunchCountKey)
+        let currentVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.0"
+        let lastPrompted = defaults.string(forKey: Self.reviewLastPromptedVersionKey)
+
+        // Conservative Apple-compliant threshold: >= 3 launches, never during first session, max once per version
+        guard launches >= 3, lastPrompted != currentVersion else { return }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 35.0) { [weak self] in
+            self?.requestNativeAppStoreReview(forceUserInitiated: false)
+        }
+    }
+
+    private func requestNativeAppStoreReview(forceUserInitiated: Bool) {
+        guard UIApplication.shared.applicationState == .active else { return }
+        guard presentedViewController == nil else { return }
+        guard let windowScene = view.window?.windowScene else { return }
+
+        let currentVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.0"
+        if !forceUserInitiated {
+            let defaults = UserDefaults.standard
+            guard defaults.string(forKey: Self.reviewLastPromptedVersionKey) != currentVersion else { return }
+            defaults.set(currentVersion, forKey: Self.reviewLastPromptedVersionKey)
+        }
+
+        AppStore.requestReview(in: windowScene)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

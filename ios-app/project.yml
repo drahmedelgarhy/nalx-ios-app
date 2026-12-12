@@ -14,8 +14,16 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: "NO"
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  YandexMobileAdsPackage:
+    url: https://github.com/yandexmobile/yandex-ads-sdk-ios
+    exactVersion: 8.8.0
+  YandexMobileAdsMediationPackage:
+    url: https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios
+    exactVersion: 8.8.0
 
 targets:
   NALX:
@@ -28,6 +36,11 @@ targets:
           - "**/*.md"
           - "Info.plist"
           - "NALX.entitlements"
+    dependencies:
+      - package: YandexMobileAdsPackage
+        product: YandexMobileAds
+      - package: YandexMobileAdsMediationPackage
+        product: YandexMobileAdsMediation
     settings:
       base:
         PRODUCT_NAME: "NALX"
@@ -37,6 +50,9 @@ targets:
         CODE_SIGN_ENTITLEMENTS: "NALX/NALX.entitlements"
         ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-ObjC"
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"

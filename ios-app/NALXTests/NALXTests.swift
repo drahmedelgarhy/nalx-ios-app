@@ -40,5 +40,84 @@ final class NALXTests: XCTestCase {
         XCTAssertEqual(info?["NALXAppURL"] as? String, "https://nalx.app")
         XCTAssertEqual(info?["ITSAppUsesNonExemptEncryption"] as? Bool, false)
         XCTAssertEqual(info?["UIDeviceFamily"] as? [Int], [1], "Must target iPhone-only (UIDeviceFamily = [1])")
+        XCTAssertNotNil(info?["NSUserTrackingUsageDescription"], "ATT usage description required for Yandex Easy Monetization")
+        XCTAssertNotNil(info?["GADApplicationIdentifier"], "GADApplicationIdentifier required by YandexMobileAdsMediation")
+        let skItems = info?["SKAdNetworkItems"] as? [[String: String]] ?? []
+        let skIds = Set(skItems.compactMap { $0["SKAdNetworkIdentifier"] })
+        XCTAssertGreaterThanOrEqual(skIds.count, 200, "Must include full Yandex 8.8.0 SKAdNetworkItems list")
+        XCTAssertTrue(skIds.contains("zq492l623r.skadnetwork"), "Yandex SKAdNetworkIdentifier missing")
+        XCTAssertTrue(skIds.contains("cstr6suwn9.skadnetwork"), "Google AdMob SKAdNetworkIdentifier missing")
+    }
+
+    func testYandexIosAdConfigRejectsAndroidUnitsAndSampleAdMobIdInRelease() {
+        let pendingRelease = YandexIosAdConfig(
+            appId: "20638090",
+            admobAppId: YandexIosAdConfig.googleSampleAdMobAppId,
+            bannerUnitId: "R-M-20597338-1",
+            nativeUnitId: "R-M-20597338-2",
+            interstitialUnitId: "R-M-20597338-3",
+            appOpenUnitId: "R-M-20597338-5",
+            rewardedUnitId: "R-M-20597338-6",
+            isDebugBuild: false
+        )
+        XCTAssertFalse(pendingRelease.isProductionMonetizationReady)
+        XCTAssertFalse(pendingRelease.isAdsBridgeActive)
+        XCTAssertNil(pendingRelease.resolveUnitId(for: .banner, remoteOverride: "R-M-20597338-1"))
+    }
+
+    func testYandexIosAdConfigAcceptsValidIos20638090ProductionConfig() {
+        let readyRelease = YandexIosAdConfig(
+            appId: "20638090",
+            admobAppId: "ca-app-pub-7412758971890594~1234567890",
+            bannerUnitId: "R-M-20638090-1",
+            nativeUnitId: "R-M-20638090-2",
+            interstitialUnitId: "R-M-20638090-3",
+            appOpenUnitId: "R-M-20638090-4",
+            rewardedUnitId: "R-M-20638090-5",
+            isDebugBuild: false
+        )
+        XCTAssertTrue(readyRelease.isProductionMonetizationReady)
+        XCTAssertTrue(readyRelease.isAdsBridgeActive)
+        // Must ignore Android remote overrides and return authoritative iOS 20638090 unit ID
+        XCTAssertEqual(
+            readyRelease.resolveUnitId(for: .banner, remoteOverride: "R-M-20597338-1"),
+            "R-M-20638090-1"
+        )
+        XCTAssertEqual(
+            readyRelease.resolveUnitId(for: .rewarded, remoteOverride: "R-M-20638090-9"),
+            "R-M-20638090-9"
+        )
+    }
+
+    func testYandexIosAdConfigLoadsOfficialOlga20638090IdsFromBundle() {
+        let releaseCfg = YandexIosAdConfig.loadFromBundle(.main, isDebugBuild: false)
+        XCTAssertTrue(releaseCfg.isProductionMonetizationReady, "Info.plist must contain all 6 official Yandex iOS 20638090 IDs")
+        XCTAssertTrue(releaseCfg.isAdsBridgeActive)
+        XCTAssertEqual(releaseCfg.appId, "20638090")
+        XCTAssertEqual(releaseCfg.admobAppId, "ca-app-pub-7412758971890594~6689859280")
+        XCTAssertEqual(releaseCfg.interstitialUnitId, "R-M-20638090-1")
+        XCTAssertEqual(releaseCfg.rewardedUnitId, "R-M-20638090-2")
+        XCTAssertEqual(releaseCfg.bannerUnitId, "R-M-20638090-3")
+        XCTAssertEqual(releaseCfg.nativeUnitId, "R-M-20638090-4")
+        XCTAssertEqual(releaseCfg.appOpenUnitId, "R-M-20638090-5")
+        // Verify Android 20597338 remote overrides are still rejected in favor of iOS 20638090 IDs
+        XCTAssertEqual(releaseCfg.resolveUnitId(for: .banner, remoteOverride: "R-M-20597338-1"), "R-M-20638090-3")
+        XCTAssertEqual(releaseCfg.resolveUnitId(for: .appOpen, remoteOverride: "R-M-20597338-5"), "R-M-20638090-5")
+    }
+
+    func testYandexIosAdConfigUsesDemoUnitsInDebugBuilds() {
+        let debugCfg = YandexIosAdConfig(
+            appId: "20638090",
+            admobAppId: YandexIosAdConfig.googleSampleAdMobAppId,
+            bannerUnitId: "",
+            nativeUnitId: "",
+            interstitialUnitId: "",
+            appOpenUnitId: "",
+            rewardedUnitId: "",
+            isDebugBuild: true
+        )
+        XCTAssertTrue(debugCfg.isAdsBridgeActive)
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .banner), "demo-banner-yandex")
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .appOpen), "demo-appopenad-yandex")
     }
 }
