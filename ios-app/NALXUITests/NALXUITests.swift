@@ -27,7 +27,7 @@ final class NALXUITests: XCTestCase {
 
         // 1) Home screen render & Safe Area / Bottom Nav check
         let app = XCUIApplication()
-        app.launchArguments += ["-NALXAppURL", baseUrl]
+        app.launchArguments += ["-NALXAppURL", baseUrl, "-NALXDisableSystemPrompts"]
         app.launch()
 
         XCTAssertTrue(waitForNalxWebView(app, timeout: 25), "WKWebView failed to mount Home within 25s")
@@ -39,7 +39,7 @@ final class NALXUITests: XCTestCase {
         // 2) Auth Login screen render check (Sign in with Apple + Google buttons + RTL)
         let loginUrl = baseUrl.hasSuffix("/") ? "\(baseUrl)login" : "\(baseUrl)/login"
         let loginApp = XCUIApplication()
-        loginApp.launchArguments += ["-NALXAppURL", loginUrl]
+        loginApp.launchArguments += ["-NALXAppURL", loginUrl, "-NALXDisableSystemPrompts"]
         loginApp.launch()
 
         XCTAssertTrue(waitForNalxWebView(loginApp, timeout: 25), "WKWebView failed to mount Login within 25s")

@@ -351,6 +351,11 @@ final class YandexIosAdsManager: NSObject {
 
     /// Starts ATT consent flow + Yandex SDK initialization once the app window is active.
     func startConsentAndSdkBootstrap() {
+        // Skip system ATT popup & mediation network boot only during automated XCUITest runs
+        // so simulator quiescence checks never stall; real Debug/TestFlight/Release launches run in full.
+        if ProcessInfo.processInfo.arguments.contains("-NALXDisableSystemPrompts") {
+            return
+        }
         guard config.isAdsBridgeActive else {
             lastBridgeEvent = "iOS Yandex Ads Standby (awaiting App 20638090 unit IDs)"
             return
