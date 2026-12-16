@@ -14,16 +14,19 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: "NO"
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "7"
 
 packages:
+  GoogleMobileAdsPackage:
+    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
+    exactVersion: 13.13.0
+  UnityAdMobAdapterPackage:
+    url: https://github.com/googleads/googleads-mobile-ios-mediation-unity.git
+    exactVersion: 4.22.000
   YandexMobileAdsPackage:
-    url: https://github.com/yandexmobile/yandex-ads-sdk-ios
-    exactVersion: 8.8.0
-  YandexMobileAdsMediationPackage:
-    url: https://github.com/yandexmobile/yandex-ads-sdk-mediation-ios
-    exactVersion: 8.8.0
+    url: https://github.com/yandexmobile/yandex-ads-sdk-ios.git
+    exactVersion: 8.8.1
 
 targets:
   NALX:
@@ -37,10 +40,12 @@ targets:
           - "Info.plist"
           - "NALX.entitlements"
     dependencies:
+      - package: GoogleMobileAdsPackage
+        product: GoogleMobileAds
+      - package: UnityAdMobAdapterPackage
+        product: UnityAdapterTarget
       - package: YandexMobileAdsPackage
         product: YandexMobileAds
-      - package: YandexMobileAdsMediationPackage
-        product: YandexMobileAdsMediation
     settings:
       base:
         PRODUCT_NAME: "NALX"

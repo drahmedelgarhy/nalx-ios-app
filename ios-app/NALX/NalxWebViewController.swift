@@ -24,7 +24,7 @@ final class NalxWebViewController: UIViewController,
     private var refreshControl: UIRefreshControl!
     private var loadingObservation: NSKeyValueObservation?
     private var authManager: NativeAuthManager!
-    private let adsManager = YandexIosAdsManager()
+    private let adsManager = AdMobIosAdsManager()
     private let firebaseConfig = NalxFirebasePlistConfig.loadFromBundle()
     private let pathMonitor = NWPathMonitor()
     private var isNetworkReachable = true

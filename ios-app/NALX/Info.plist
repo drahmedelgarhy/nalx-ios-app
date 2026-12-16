@@ -40,9 +40,17 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-7412758971890594~6689859280</string>
-	<key>GADIsAdManagerApp</key>
-	<true/>
+	<string>ca-app-pub-6585513721433011~4412826523</string>
+	<key>NALXAdMobAppOpenUnitId</key>
+	<string>ca-app-pub-6585513721433011/4820020631</string>
+	<key>NALXAdMobBannerUnitId</key>
+	<string>ca-app-pub-6585513721433011/9166459750</string>
+	<key>NALXAdMobNativeUnitId</key>
+	<string>ca-app-pub-6585513721433011/7853378085</string>
+	<key>NALXAdMobInterstitialUnitId</key>
+	<string>ca-app-pub-6585513721433011/4628448943</string>
+	<key>NALXAdMobRewardedUnitId</key>
+	<string>ca-app-pub-6585513721433011/4240456194</string>
 	<key>NALXYandexAppId</key>
 	<string>20638090</string>
 	<key>NALXYandexBannerUnitId</key>

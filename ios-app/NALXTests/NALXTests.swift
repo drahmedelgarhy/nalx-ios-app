@@ -89,20 +89,52 @@ final class NALXTests: XCTestCase {
         )
     }
 
-    func testYandexIosAdConfigLoadsOfficialOlga20638090IdsFromBundle() {
-        let releaseCfg = YandexIosAdConfig.loadFromBundle(.main, isDebugBuild: false)
-        XCTAssertTrue(releaseCfg.isProductionMonetizationReady, "Info.plist must contain all 6 official Yandex iOS 20638090 IDs")
+    func testAdMobIosAdConfigLoadsOfficialIosIdsAndRejectsAndroidUnits() {
+        let releaseCfg = AdMobIosAdConfig.loadFromBundle(.main, isDebugBuild: false)
+        XCTAssertTrue(releaseCfg.isProductionMonetizationReady, "Info.plist must contain official iOS AdMob App ID and all 5 iOS Unit IDs")
         XCTAssertTrue(releaseCfg.isAdsBridgeActive)
-        XCTAssertEqual(releaseCfg.appId, "20638090")
-        XCTAssertEqual(releaseCfg.admobAppId, "ca-app-pub-7412758971890594~6689859280")
-        XCTAssertEqual(releaseCfg.interstitialUnitId, "R-M-20638090-1")
-        XCTAssertEqual(releaseCfg.rewardedUnitId, "R-M-20638090-2")
-        XCTAssertEqual(releaseCfg.bannerUnitId, "R-M-20638090-3")
-        XCTAssertEqual(releaseCfg.nativeUnitId, "R-M-20638090-4")
-        XCTAssertEqual(releaseCfg.appOpenUnitId, "R-M-20638090-5")
-        // Verify Android 20597338 remote overrides are still rejected in favor of iOS 20638090 IDs
-        XCTAssertEqual(releaseCfg.resolveUnitId(for: .banner, remoteOverride: "R-M-20597338-1"), "R-M-20638090-3")
-        XCTAssertEqual(releaseCfg.resolveUnitId(for: .appOpen, remoteOverride: "R-M-20597338-5"), "R-M-20638090-5")
+        XCTAssertEqual(releaseCfg.admobAppId, "ca-app-pub-6585513721433011~4412826523")
+        XCTAssertEqual(releaseCfg.appOpenUnitId, "ca-app-pub-6585513721433011/4820020631")
+        XCTAssertEqual(releaseCfg.bannerUnitId, "ca-app-pub-6585513721433011/9166459750")
+        XCTAssertEqual(releaseCfg.nativeUnitId, "ca-app-pub-6585513721433011/7853378085")
+        XCTAssertEqual(releaseCfg.interstitialUnitId, "ca-app-pub-6585513721433011/4628448943")
+        XCTAssertEqual(releaseCfg.rewardedUnitId, "ca-app-pub-6585513721433011/4240456194")
+        // Verify Android AdMob remote overrides are rejected in favor of iOS AdMob units
+        XCTAssertEqual(
+            releaseCfg.resolveUnitId(for: .banner, remoteOverride: "ca-app-pub-6585513721433011/4558005646"),
+            "ca-app-pub-6585513721433011/9166459750"
+        )
+        XCTAssertEqual(
+            releaseCfg.resolveUnitId(for: .appOpen, remoteOverride: "ca-app-pub-6585513721433011/5440993856"),
+            "ca-app-pub-6585513721433011/4820020631"
+        )
+    }
+
+    func testAdMobIosAdConfigUsesOfficialGoogleTestUnitsInDebug() {
+        let debugCfg = AdMobIosAdConfig.loadFromBundle(.main, isDebugBuild: true)
+        XCTAssertTrue(debugCfg.isAdsBridgeActive)
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .appOpen), "ca-app-pub-3940256099942544/5575463023")
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .banner), "ca-app-pub-3940256099942544/2435281174")
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .native), "ca-app-pub-3940256099942544/3986624511")
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .interstitial), "ca-app-pub-3940256099942544/4411468910")
+        XCTAssertEqual(debugCfg.resolveUnitId(for: .rewarded), "ca-app-pub-3940256099942544/1712485313")
+    }
+
+    func testYandexAdMobCustomEventAdaptersAreResolvableByObjCName() {
+        let expectedClasses = [
+            "NALXYandexAppOpenCustomEvent",
+            "NALXYandexBannerCustomEvent",
+            "NALXYandexNativeCustomEvent",
+            "NALXYandexInterstitialCustomEvent",
+            "NALXYandexRewardedCustomEvent",
+        ]
+        for clsName in expectedClasses {
+            XCTAssertNotNil(NSClassFromString(clsName), "AdMob Custom Event class \(clsName) must be resolvable at runtime")
+        }
+        XCTAssertEqual(
+            NALXYandexCustomEventHelper.extractBlockId(from: ["parameter": "{\"blockID\":\"R-M-20638090-5\"}"]),
+            "R-M-20638090-5"
+        )
     }
 
     func testYandexIosAdConfigUsesDemoUnitsInDebugBuilds() {
