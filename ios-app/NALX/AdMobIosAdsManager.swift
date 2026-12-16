@@ -987,7 +987,7 @@ final class AdMobIosAdsManager: NSObject {
             let ssv = ServerSideVerificationOptions()
             ssv.userIdentifier = cleanUid
             if !cleanCustom.isEmpty {
-                ssv.customRewardString = cleanCustom
+                ssv.customRewardText = cleanCustom
             }
             ad.serverSideVerificationOptions = ssv
         }

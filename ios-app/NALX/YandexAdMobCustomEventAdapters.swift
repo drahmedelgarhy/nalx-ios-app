@@ -65,9 +65,11 @@ final class NALXYandexAppOpenCustomEvent: NSObject, MediationAdapter {
         for adConfiguration: MediationAppOpenAdConfiguration,
         completionHandler: @escaping GADMediationAppOpenLoadCompletionHandler
     ) {
-        let adapter = NALXYandexMediatedAppOpenAd()
-        self.appOpenAdAdapter = adapter
-        adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        Task { @MainActor in
+            let adapter = NALXYandexMediatedAppOpenAd()
+            self.appOpenAdAdapter = adapter
+            adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        }
     }
 }
 
@@ -158,9 +160,11 @@ final class NALXYandexBannerCustomEvent: NSObject, MediationAdapter {
         for adConfiguration: MediationBannerAdConfiguration,
         completionHandler: @escaping GADMediationBannerLoadCompletionHandler
     ) {
-        let adapter = NALXYandexMediatedBannerAd()
-        self.bannerAdapter = adapter
-        adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        Task { @MainActor in
+            let adapter = NALXYandexMediatedBannerAd()
+            self.bannerAdapter = adapter
+            adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        }
     }
 }
 
@@ -237,9 +241,11 @@ final class NALXYandexInterstitialCustomEvent: NSObject, MediationAdapter {
         for adConfiguration: MediationInterstitialAdConfiguration,
         completionHandler: @escaping GADMediationInterstitialLoadCompletionHandler
     ) {
-        let adapter = NALXYandexMediatedInterstitialAd()
-        self.interstitialAdapter = adapter
-        adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        Task { @MainActor in
+            let adapter = NALXYandexMediatedInterstitialAd()
+            self.interstitialAdapter = adapter
+            adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        }
     }
 }
 
@@ -330,9 +336,11 @@ final class NALXYandexRewardedCustomEvent: NSObject, MediationAdapter {
         for adConfiguration: MediationRewardedAdConfiguration,
         completionHandler: @escaping GADMediationRewardedLoadCompletionHandler
     ) {
-        let adapter = NALXYandexMediatedRewardedAd()
-        self.rewardedAdapter = adapter
-        adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        Task { @MainActor in
+            let adapter = NALXYandexMediatedRewardedAd()
+            self.rewardedAdapter = adapter
+            adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        }
     }
 }
 
@@ -429,9 +437,11 @@ final class NALXYandexNativeCustomEvent: NSObject, MediationAdapter {
         for adConfiguration: MediationNativeAdConfiguration,
         completionHandler: @escaping GADMediationNativeLoadCompletionHandler
     ) {
-        let adapter = NALXYandexMediatedNativeAd()
-        self.nativeAdapter = adapter
-        adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        Task { @MainActor in
+            let adapter = NALXYandexMediatedNativeAd()
+            self.nativeAdapter = adapter
+            adapter.load(for: adConfiguration, completionHandler: completionHandler)
+        }
     }
 }
 
