@@ -31,7 +31,7 @@ enum NALXYandexCustomEventHelper {
     }
 
     static func versionNumber() -> VersionNumber {
-        VersionNumber(majorVersion: 8, minorVersion: 8, patchVersion: 1)
+        VersionNumber(majorVersion: 8, minorVersion: 8, patchVersion: 0)
     }
 
     static func setUpYandex(completionHandler: @escaping GADMediationAdapterSetUpCompletionBlock) {

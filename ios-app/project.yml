@@ -26,7 +26,7 @@ packages:
     exactVersion: 4.22.000
   YandexMobileAdsPackage:
     url: https://github.com/yandexmobile/yandex-ads-sdk-ios.git
-    exactVersion: 8.8.1
+    exactVersion: 8.8.0
 
 targets:
   NALX:
