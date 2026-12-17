@@ -334,12 +334,14 @@ final class AdMobIosAdsManager: NSObject {
     private var appOpenActiveNetwork = "admob"
     private var appOpenActiveAdapterClass = ""
     private var hasEnteredBackgroundAtMs: Int64 = 0
+    private var pendingWarmResumeAppOpen = false
     private var hasCompletedInitialColdStart = false
     private var suppressNextAppOpenArmedAtMs: Int64 = 0
 
     // Yandex direct App Open fallback when AdMob returns No Fill
     private let yandexFallbackAppOpenLoader = YandexMobileAds.AppOpenAdLoader()
     private var yandexFallbackAppOpenAd: YandexMobileAds.AppOpenAd?
+    private var isYandexFallbackAppOpenLoading = false
 
     // Interstitial state
     private var cachedInterstitial: GoogleMobileAds.InterstitialAd?
@@ -391,7 +393,7 @@ final class AdMobIosAdsManager: NSObject {
 
     private static let lastAppOpenShownPrefKey = "nalx_ios_admob_last_app_open_ms"
     private static let appOpenMaxAgeMs: Int64 = 4 * 60 * 60 * 1000
-    private static let minBackgroundDwellMs: Int64 = 4_000
+    private static let minBackgroundDwellMs: Int64 = 2_500
     private static let suppressAppOpenTtlMs: Int64 = 20_000
 
     init(config: AdMobIosAdConfig = .loadFromBundle()) {
@@ -423,14 +425,15 @@ final class AdMobIosAdsManager: NSObject {
         }
 
         // Apple App Store Guideline 5.1.2: request ATT strictly when UI is active
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             guard let self else { return }
             self.requestTrackingAuthorizationIfNeeded { [weak self] trackingAuthorized in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     YandexAds.setUserConsent(trackingAuthorized)
-                    await YandexAds.initializeSDK()
-                    _ = await MobileAds.shared.start()
+                    async let yandexInit: Void = YandexAds.initializeSDK()
+                    async let admobInit = MobileAds.shared.start()
+                    _ = await (yandexInit, admobInit)
                     self.sdkInitialized = true
                     self.consentReady = true
                     self.canRequestAdsFlag = true
@@ -547,8 +550,13 @@ final class AdMobIosAdsManager: NSObject {
             appOpenEnabled = (body["enabled"] as? Bool) ?? true
             let cd = (body["cooldownMinutes"] as? Int) ?? 1
             appOpenCooldownMinutes = max(1, min(1440, cd))
-            if appOpenEnabled && sdkInitialized && cachedAppOpen == nil && !isAppOpenLoading {
-                preloadAppOpenAd()
+            if appOpenEnabled && sdkInitialized {
+                if isCachedAppOpenFresh() && !hasCompletedInitialColdStart {
+                    hasCompletedInitialColdStart = true
+                    tryShowAppOpen(placement: "cold_start")
+                } else if cachedAppOpen == nil && !isAppOpenLoading {
+                    preloadAppOpenAd()
+                }
             }
             syncStateMirrorToWeb()
 
@@ -798,13 +806,14 @@ final class AdMobIosAdsManager: NSObject {
     private func tryShowAppOpen(placement: String) {
         guard activeProvider != "none", appOpenEnabled, appOpenRouteEligible,
               !isAppOpenShowing, !isInterstitialShowing, !isRewardedShowing,
+              UIApplication.shared.applicationState == .active,
               let hostVC = topPresentingViewController() else {
             return
         }
         if consumeSuppressNextAppOpenIfFresh() { return }
         let lastShown = Int64(UserDefaults.standard.double(forKey: Self.lastAppOpenShownPrefKey))
         let cooldownMs = Int64(appOpenCooldownMinutes) * 60_000
-        if lastShown > 0 && (nowMs() - lastShown) < cooldownMs { return }
+        if placement != "cold_start", lastShown > 0 && (nowMs() - lastShown) < cooldownMs { return }
 
         guard isCachedAppOpenFresh(), let ad = cachedAppOpen else {
             preloadAppOpenAd()
@@ -817,22 +826,45 @@ final class AdMobIosAdsManager: NSObject {
         isAppOpenShowing = true
         appOpenActivePlacement = placement
         appOpenActiveImpId = UUID().uuidString
-        UserDefaults.standard.set(Double(nowMs()), forKey: Self.lastAppOpenShownPrefKey)
         syncStateMirrorToWeb()
         ad.present(from: hostVC)
     }
 
     private func tryYandexFallbackAppOpen(placement: String) {
         guard activeProvider != "none", appOpenEnabled, appOpenRouteEligible,
-              !isAppOpenShowing, !isInterstitialShowing, !isRewardedShowing else { return }
+              !isAppOpenShowing, !isInterstitialShowing, !isRewardedShowing,
+              !isYandexFallbackAppOpenLoading else { return }
         let fallbackUnit = config.isDebugBuild ? "demo-appopenad-yandex" : config.yandexFallbackAppOpenUnitId
         guard !fallbackUnit.isEmpty else { return }
+        isYandexFallbackAppOpenLoading = true
+        dispatchFullScreenEvent(
+            "olxfree:appopen-request",
+            unitId: fallbackUnit,
+            impId: "",
+            placement: placement,
+            network: "yandex",
+            adapterClassName: "YandexMobileAds.Fallback"
+        )
         yandexFallbackAppOpenLoader.loadAd(with: YandexMobileAds.AdRequest(adUnitID: fallbackUnit)) { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let self,
-                      !self.isAppOpenShowing, !self.isInterstitialShowing, !self.isRewardedShowing,
-                      let hostVC = self.topPresentingViewController() else { return }
-                if case .success(let yAd) = result {
+                guard let self else { return }
+                self.isYandexFallbackAppOpenLoading = false
+                switch result {
+                case .success(let yAd):
+                    self.dispatchFullScreenEvent(
+                        "olxfree:appopen-loaded",
+                        unitId: fallbackUnit,
+                        impId: "",
+                        placement: placement,
+                        network: "yandex",
+                        adapterClassName: "YandexMobileAds.Fallback"
+                    )
+                    guard !self.isAppOpenShowing, !self.isInterstitialShowing, !self.isRewardedShowing,
+                          UIApplication.shared.applicationState == .active,
+                          self.appOpenRouteEligible,
+                          let hostVC = self.topPresentingViewController() else {
+                        return
+                    }
                     self.yandexFallbackAppOpenAd = yAd
                     yAd.delegate = self
                     self.isAppOpenShowing = true
@@ -841,9 +873,21 @@ final class AdMobIosAdsManager: NSObject {
                     self.appOpenActiveNetwork = "yandex"
                     self.appOpenActiveAdapterClass = "YandexMobileAds.Fallback"
                     self.appOpenActiveImpId = UUID().uuidString
-                    UserDefaults.standard.set(Double(self.nowMs()), forKey: Self.lastAppOpenShownPrefKey)
                     self.syncStateMirrorToWeb()
                     yAd.show(from: hostVC)
+                case .failure(let error):
+                    let nsErr = error as NSError
+                    let desc = error.localizedDescription
+                    let noFill = desc.lowercased().contains("no fill") || nsErr.code == 3 || nsErr.code == 4
+                    self.dispatchWebEvent("olxfree:appopen-failed", payload: [
+                        "network": "yandex",
+                        "adUnitId": fallbackUnit,
+                        "placement": placement,
+                        "errorCode": nsErr.code,
+                        "error": desc,
+                        "noFill": noFill,
+                        "isDebug": self.config.isDebugBuild,
+                    ])
                 }
             }
         }
@@ -1028,10 +1072,17 @@ final class AdMobIosAdsManager: NSObject {
             name: UIApplication.willEnterForegroundNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
     }
 
     @objc private func handleDidEnterBackground() {
         hasEnteredBackgroundAtMs = nowMs()
+        pendingWarmResumeAppOpen = false
         dispatchWebEvent("olxfree:app-paused", payload: [:])
     }
 
@@ -1041,7 +1092,16 @@ final class AdMobIosAdsManager: NSObject {
         let dwell = nowMs() - hasEnteredBackgroundAtMs
         hasEnteredBackgroundAtMs = 0
         if dwell >= Self.minBackgroundDwellMs {
-            tryShowAppOpen(placement: "warm_resume")
+            pendingWarmResumeAppOpen = true
+        }
+    }
+
+    @objc private func handleDidBecomeActive() {
+        guard pendingWarmResumeAppOpen else { return }
+        pendingWarmResumeAppOpen = false
+        // Brief 150ms settle so UIKit window scene is fully active before presenting full-screen App Open ad
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.tryShowAppOpen(placement: "warm_resume")
         }
     }
 
@@ -1141,7 +1201,7 @@ final class AdMobIosAdsManager: NSObject {
           getVersionName: function() { return '\(appVersion)'; },
           getVersionCode: function() { return parseInt('\(buildNumber)', 10) || 1; },
           getActiveAdProvider: function() { return window.__NALX_IOS_AD_STATE__.activeProvider || 'admob'; },
-          getYandexSdkVersion: function() { return '8.8.1'; },
+          getYandexSdkVersion: function() { return '8.8.0'; },
           getMobileAdsSdkVersion: function() { return 'admob-mediation-\(sdkVer)'; },
           isConsentReady: function() { return Boolean(window.__NALX_IOS_AD_STATE__.consentReady); },
           canRequestAds: function() { return Boolean(window.__NALX_IOS_AD_STATE__.canRequestAds); },
@@ -1488,6 +1548,7 @@ extension AdMobIosAdsManager: FullScreenContentDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             if ad is GoogleMobileAds.AppOpenAd {
+                UserDefaults.standard.set(Double(self.nowMs()), forKey: Self.lastAppOpenShownPrefKey)
                 self.dispatchFullScreenEvent("olxfree:appopen-shown", unitId: self.appOpenActiveUnitId, impId: self.appOpenActiveImpId, placement: self.appOpenActivePlacement, network: self.appOpenActiveNetwork, adapterClassName: self.appOpenActiveAdapterClass)
             } else if ad is GoogleMobileAds.RewardedAd {
                 self.dispatchFullScreenEvent("olxfree:rewarded-opened", unitId: self.rewardedActiveUnitId, impId: self.rewardedActiveImpId, placement: "member_rewards_wallet", network: self.rewardedActiveNetwork, adapterClassName: self.rewardedActiveAdapterClass)
@@ -1585,6 +1646,7 @@ extension AdMobIosAdsManager: YandexMobileAds.AppOpenAdDelegate {
     nonisolated func appOpenAdDidShow(_ appOpenAd: YandexMobileAds.AppOpenAd) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            UserDefaults.standard.set(Double(self.nowMs()), forKey: Self.lastAppOpenShownPrefKey)
             self.dispatchFullScreenEvent("olxfree:appopen-shown", unitId: self.appOpenActiveUnitId, impId: self.appOpenActiveImpId, placement: self.appOpenActivePlacement, network: "yandex", adapterClassName: "YandexMobileAds.Fallback")
             self.syncStateMirrorToWeb()
         }
