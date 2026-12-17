@@ -1,4 +1,5 @@
 import AppTrackingTransparency
+import FBAudienceNetwork
 import Foundation
 import GoogleMobileAds
 import UIKit
@@ -14,8 +15,10 @@ import WebKit
 /// 4. Interstitial (`4628448943`) — 60s cooldown, max 4/session
 /// 5. Rewarded Video (`4240456194`) — Official Google SSV `ServerSideVerificationOptions`
 ///
-/// Mediates Unity Ads (`UnityAdapterTarget 4.22.000`) & Yandex Mobile Ads (`8.8.1` via `NALXYandex*CustomEvent`).
-/// Meta Audience Network is intentionally excluded per owner directive.
+/// Mediates:
+/// - Unity Ads (`UnityAdapterTarget 4.22.000` — Bidding)
+/// - Meta Audience Network (`MetaAdapterTarget 6.22.100` / `FBAudienceNetwork 6.22.1` — Bidding)
+/// - Yandex Mobile Ads (`8.8.0` via `NALXYandex*CustomEvent` — Waterfall)
 @MainActor
 final class AdMobIosAdsManager: NSObject {
 
@@ -315,7 +318,7 @@ final class AdMobIosAdsManager: NSObject {
     private var canRequestAdsFlag = false
     private var sdkInitialized = false
     private var activeProvider = "admob"
-    private var lastBridgeEvent = "iOS Google AdMob Mediation (Unity + Yandex) Standby"
+    private var lastBridgeEvent = "iOS Google AdMob Mediation (Unity + Meta + Yandex) Standby"
 
     private var bannerSlots: [String: BannerSlotHolder] = [:]
     private var nativeSlots: [String: NativeSlotHolder] = [:]
@@ -431,13 +434,15 @@ final class AdMobIosAdsManager: NSObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     YandexAds.setUserConsent(trackingAuthorized)
+                    FBAdSettings.setAdvertiserTrackingEnabled(trackingAuthorized)
+                    FBAdSettings.setDataProcessingOptions(["LDU"], country: 0, state: 0)
                     async let yandexInit: Void = YandexAds.initializeSDK()
                     async let admobInit = MobileAds.shared.start()
                     _ = await (yandexInit, admobInit)
                     self.sdkInitialized = true
                     self.consentReady = true
                     self.canRequestAdsFlag = true
-                    self.lastBridgeEvent = "Google AdMob Mediation iOS \(AdMobIosAdConfig.gmaSdkVersion) (Unity + Yandex) Ready"
+                    self.lastBridgeEvent = "Google AdMob Mediation iOS \(AdMobIosAdConfig.gmaSdkVersion) (Unity + Meta + Yandex) Ready"
                     self.syncStateMirrorToWeb()
                     self.notifyConsentReadyToWeb()
                     self.preloadFullscreenAdsOnBoot()
@@ -461,6 +466,7 @@ final class AdMobIosAdsManager: NSObject {
     static func classifyAdapterNetwork(_ info: ResponseInfo?) -> String {
         let cls = (info?.loadedAdNetworkResponseInfo?.adNetworkClassName ?? "").lowercased()
         if cls.contains("unity") { return "unity" }
+        if cls.contains("facebook") || cls.contains("meta") || cls.contains("audiencenetwork") { return "meta" }
         if cls.contains("yandex") { return "yandex" }
         return "admob"
     }

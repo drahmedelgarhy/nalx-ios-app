@@ -14,8 +14,8 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: "NO"
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.2.1"
+    CURRENT_PROJECT_VERSION: "9"
 
 packages:
   GoogleMobileAdsPackage:
@@ -24,6 +24,12 @@ packages:
   UnityAdMobAdapterPackage:
     url: https://github.com/googleads/googleads-mobile-ios-mediation-unity.git
     exactVersion: 4.22.000
+  MetaAdMobAdapterPackage:
+    url: https://github.com/googleads/googleads-mobile-ios-mediation-meta.git
+    exactVersion: 6.22.100
+  FBAudienceNetworkPackage:
+    url: https://github.com/facebook/FBAudienceNetwork.git
+    exactVersion: 6.22.1
   YandexMobileAdsPackage:
     url: https://github.com/yandexmobile/yandex-ads-sdk-ios.git
     exactVersion: 8.8.0
@@ -44,6 +50,10 @@ targets:
         product: GoogleMobileAds
       - package: UnityAdMobAdapterPackage
         product: UnityAdapterTarget
+      - package: MetaAdMobAdapterPackage
+        product: MetaAdapterTarget
+      - package: FBAudienceNetworkPackage
+        product: FBAudienceNetwork
       - package: YandexMobileAdsPackage
         product: YandexMobileAds
     settings:

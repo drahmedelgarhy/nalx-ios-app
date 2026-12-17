@@ -47,6 +47,8 @@ final class NALXTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(skIds.count, 200, "Must include full Yandex 8.8.0 SKAdNetworkItems list")
         XCTAssertTrue(skIds.contains("zq492l623r.skadnetwork"), "Yandex SKAdNetworkIdentifier missing")
         XCTAssertTrue(skIds.contains("cstr6suwn9.skadnetwork"), "Google AdMob SKAdNetworkIdentifier missing")
+        XCTAssertTrue(skIds.contains("v9wttpbfk9.skadnetwork"), "Meta Audience Network primary SKAdNetworkIdentifier missing")
+        XCTAssertTrue(skIds.contains("n38lu8286q.skadnetwork"), "Meta Audience Network secondary SKAdNetworkIdentifier missing")
     }
 
     func testYandexIosAdConfigRejectsAndroidUnitsAndSampleAdMobIdInRelease() {
